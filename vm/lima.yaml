@@ -1,0 +1,58 @@
+minimumLimaVersion: 2.0.0
+
+# Only the Ubuntu 24.04 image, without Lima's default mounts (~ and /tmp/lima).
+# setup-vm.sh mounts the demo directory (its parent) instead.
+base:
+- template:_images/ubuntu-24.04
+
+cpus: 2
+memory: 4GiB
+
+containerd:
+  system: false
+  user: false
+
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+
+    if command -v clang >/dev/null && command -v bpftool >/dev/null; then
+      exit 0
+    fi
+
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends \
+      clang llvm libbpf-dev make \
+      linux-tools-common "linux-tools-$(uname -r)" \
+      dnsutils tcpdump
+
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+
+    GO_VERSION=1.27.5
+    ARCH="$(dpkg --print-architecture)"
+    case "$ARCH" in
+      arm64) GO_SHA256=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
+      amd64) GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;
+      *) echo "unsupported arch: $ARCH" >&2; exit 1 ;;
+    esac
+
+    if /usr/local/go/bin/go version 2>/dev/null | grep -q "go$GO_VERSION "; then
+      exit 0
+    fi
+
+    curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go$GO_VERSION.linux-$ARCH.tar.gz"
+    echo "$GO_SHA256  /tmp/go.tgz" | sha256sum -c -
+
+    rm -rf /usr/local/go
+    tar -C /usr/local -xzf /tmp/go.tgz
+    rm /tmp/go.tgz
+
+    # /usr/local/bin is on both the login PATH and sudo's secure_path.
+    ln -sf /usr/local/go/bin/go /usr/local/bin/go
+    ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
